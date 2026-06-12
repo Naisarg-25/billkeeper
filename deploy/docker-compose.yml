@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  bill-keeper-backend:
+    build: .
+    container_name: bill_keeper_sync_service
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/usr/src/app/data
+    environment:
+      - PORT=5000
+      - NODE_ENV=production
+      - JWT_SECRET=bill_keeper_cloud_secret_keys
+      - SMTP_HOST=smtp.mailplug.io
+      - SMTP_PORT=587
+      - SMTP_USER=your_smtp_mailbox_username
+      - SMTP_PASS=your_secure_smtp_connection_password
+      - EMAIL_FROM="Bill Keeper Alert System" <noreply@billkeeper.cloud>

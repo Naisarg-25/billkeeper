@@ -1,0 +1,6 @@
+{
+  "name": "Bill Keeper",
+  "description": "Manage bills, track status, configure pricing models, view simulated gateway payments, and configure automated notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
