@@ -269,6 +269,14 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleUserProStatus(user: UserEntity) {
+        viewModelScope.launch {
+            val updated = user.copy(isPro = !user.isPro)
+            repository.updateUser(updated)
+            showToast("User ${user.email} status updated to ${if (updated.isPro) "PAID" else "FREE"}")
+        }
+    }
+
     // Toast helpers
     fun showToast(msg: String) {
         statusMessage.value = msg

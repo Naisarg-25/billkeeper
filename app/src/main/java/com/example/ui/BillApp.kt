@@ -1133,8 +1133,24 @@ fun AddEditBillScreen(viewModel: BillViewModel) {
     }
 }
 
+data class CountryCurrency(
+    val countryName: String,
+    val currencyCode: String,
+    val symbol: String,
+    val multiplier: Double
+)
+
+private val countriesList = listOf(
+    CountryCurrency("United States", "USD", "$", 1.0),
+    CountryCurrency("India", "INR", "₹", 83.0),
+    CountryCurrency("United Kingdom", "GBP", "£", 0.78),
+    CountryCurrency("Europe", "EUR", "€", 0.92),
+    CountryCurrency("Canada", "CAD", "C$", 1.37)
+)
+
 @Composable
 fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
+    var selectedCountry by remember { mutableStateOf(countriesList[0]) }
     var selectedGateway by remember { mutableStateOf("Stripe") }
     var cardNumber by remember { mutableStateOf("") }
     var expiryDate by remember { mutableStateOf("") }
@@ -1178,7 +1194,66 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f)
         ) {
+            // Country Dropdown Selector
             item {
+                var countryExpanded by remember { mutableStateOf(false) }
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text(
+                        text = "Select Billing Country / Region",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = SoftCream,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = "${selectedCountry.countryName} (${selectedCountry.symbol} ${selectedCountry.currencyCode})",
+                            onValueChange = {},
+                            readOnly = true,
+                            trailingIcon = {
+                                IconButton(onClick = { countryExpanded = !countryExpanded }) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = "Expand countries",
+                                        tint = SoftCream
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("checkout_country_input"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AccentTeal,
+                                unfocusedBorderColor = BorderColor,
+                                focusedTextColor = SoftCream,
+                                unfocusedTextColor = SoftCream,
+                                focusedLabelColor = AccentTeal
+                            )
+                        )
+
+                        DropdownMenu(
+                            expanded = countryExpanded,
+                            onDismissRequest = { countryExpanded = false },
+                            modifier = Modifier
+                                .background(CharcoalDark)
+                                .border(1.dp, BorderColor, RoundedCornerShape(8.dp))
+                        ) {
+                            countriesList.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text("${item.countryName} (${item.symbol} ${item.currencyCode})", color = SoftCream) },
+                                    onClick = {
+                                        selectedCountry = item
+                                        countryExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                val localizedPriceString = "${selectedCountry.symbol}${String.format("%.2f", config.premiumPrice * selectedCountry.multiplier)}"
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = CharcoalDark),
@@ -1195,7 +1270,7 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                "LIFETIME PREMIUM LICENSE",
+                                "MONTHLY PREMIUM SUBSCRIPTION",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFFB45309)
                             )
@@ -1207,7 +1282,7 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Text(
-                                text = "$${String.format("%.2f", config.premiumPrice)}",
+                                text = localizedPriceString,
                                 style = MaterialTheme.typography.headlineLarge.copy(
                                     fontWeight = FontWeight.Black,
                                     fontSize = 36.sp
@@ -1216,7 +1291,7 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "one-time payment",
+                                text = "per month",
                                 fontSize = 14.sp,
                                 color = SoftGray,
                                 modifier = Modifier.padding(bottom = 6.dp)
@@ -1418,7 +1493,7 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
                                     delay(1200)
                                     currentProcessingLog = "[3/3] Syncing contract updates in database..."
                                     delay(800)
-                                    viewModel.triggerPremiumCheckout(selectedGateway, config.premiumPrice)
+                                    viewModel.triggerPremiumCheckout("$selectedGateway (${selectedCountry.currencyCode})", config.premiumPrice * selectedCountry.multiplier)
                                     isProcessingPayment = false
                                 }
                             },
@@ -1430,7 +1505,7 @@ fun CheckoutScreen(viewModel: BillViewModel, config: ConfigEntity) {
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                "Unlock Lifetime License",
+                                "Unlock Monthly Subscription",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -1531,8 +1606,17 @@ fun AdminDashboardScreen(viewModel: BillViewModel) {
                         modifier = Modifier.weight(1f)
                     )
                     MetricCard(
-                        title = "Gateway Rev",
-                        value = "$${String.format("%.2f", transactions.filter { it.status == "Completed" }.sumOf { it.amount })}",
+                        title = "Gateway Rev (USD)",
+                        value = "$${String.format("%.2f", transactions.filter { it.status == "Completed" }.sumOf { tx ->
+                            val mult = when {
+                                tx.gateway.contains("INR") -> 83.0
+                                tx.gateway.contains("GBP") -> 0.78
+                                tx.gateway.contains("EUR") -> 0.92
+                                tx.gateway.contains("CAD") -> 1.37
+                                else -> 1.0
+                            }
+                            tx.amount / mult
+                        })}",
                         icon = Icons.Default.AccountBalance,
                         iconColor = SoftGreen,
                         modifier = Modifier.weight(1f)
@@ -1554,7 +1638,7 @@ fun AdminDashboardScreen(viewModel: BillViewModel) {
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "⚙️ Modify License Lifetime Pricing",
+                    text = "⚙️ Modify Monthly Pricing",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = SoftCream
                 )
@@ -1566,7 +1650,7 @@ fun AdminDashboardScreen(viewModel: BillViewModel) {
                     OutlinedTextField(
                         value = newPriceText,
                         onValueChange = { newPriceText = it },
-                        label = { Text("Lifetime License cost ($)") },
+                        label = { Text("Monthly Subscription cost ($)") },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("admin_price_tf"),
@@ -1661,7 +1745,14 @@ fun AdminDashboardScreen(viewModel: BillViewModel) {
                                         }
 
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text("+$${String.format("%.2f", tx.amount)}", color = SoftGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            val formattedAmount = when {
+                                                tx.gateway.contains("INR") -> "₹${String.format("%.2f", tx.amount)}"
+                                                tx.gateway.contains("GBP") -> "£${String.format("%.2f", tx.amount)}"
+                                                tx.gateway.contains("EUR") -> "€${String.format("%.2f", tx.amount)}"
+                                                tx.gateway.contains("CAD") -> "C$${String.format("%.2f", tx.amount)}"
+                                                else -> "$${String.format("%.2f", tx.amount)}"
+                                            }
+                                            Text("+$formattedAmount", color = SoftGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                             Text(tx.status, fontSize = 11.sp, color = SoftGray)
                                         }
                                     }
@@ -1709,32 +1800,148 @@ fun AdminDashboardScreen(viewModel: BillViewModel) {
                 }
 
                 "Meters" -> {
-                    // List of registered accounts
-                    if (users.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No users found", color = SoftGray)
-                        }
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(users) { u ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = CharcoalDark),
-                                    border = BorderStroke(1.dp, BorderColor)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text(u.email, color = SoftCream, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text("Role: ${if (u.isAdmin) "Admin" else "Standard"}", fontSize = 11.sp, color = SoftGray)
-                                        }
+                    // List of registered accounts with filter
+                    var userFilter by remember { mutableStateOf("All") } // "All", "Paid", "Free"
+                    val filteredUsers = when (userFilter) {
+                        "Paid" -> users.filter { it.isPro }
+                        "Free" -> users.filter { !it.isPro }
+                        else -> users
+                    }
 
-                                        StatusBadge(status = if (u.isPro) "PAID" else "FREE")
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Horizontal filter chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val filters = listOf("All", "Paid", "Free")
+                            filters.forEach { f ->
+                                val selected = f == userFilter
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) AccentTeal.copy(alpha = 0.2f) else CharcoalDark)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) AccentTealLight else BorderColor,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { userFilter = f }
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = when(f) {
+                                            "Paid" -> "Priced (${users.count { it.isPro }})"
+                                            "Free" -> "Unpriced (${users.count { !it.isPro }})"
+                                            else -> "All Users (${users.size})"
+                                        },
+                                        color = if (selected) AccentTealLight else SoftGray,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        if (filteredUsers.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
+                                Text("No matches under $userFilter status", color = SoftGray)
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                items(filteredUsers) { u ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(containerColor = CharcoalDark),
+                                        border = BorderStroke(1.dp, BorderColor)
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = u.email,
+                                                        color = SoftCream,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp
+                                                    )
+                                                    Text(
+                                                        text = "Role: ${if (u.isAdmin) "Admin" else "Standard"}",
+                                                        fontSize = 11.sp,
+                                                        color = SoftGray
+                                                    )
+                                                }
+                                                StatusBadge(status = if (u.isPro) "PAID" else "FREE")
+                                            }
+
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(1.dp)
+                                                    .background(BorderColor.copy(alpha = 0.3f))
+                                            )
+                                            Spacer(modifier = Modifier.height(10.dp))
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (u.isPro) {
+                                                    OutlinedButton(
+                                                        onClick = { viewModel.toggleUserProStatus(u) },
+                                                        border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.6f)),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red),
+                                                        modifier = Modifier
+                                                            .height(36.dp)
+                                                            .testTag("downgrade_user_${u.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Remove,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Remove Paid License", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                } else {
+                                                    Button(
+                                                        onClick = { viewModel.toggleUserProStatus(u) },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = SoftGreen),
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        modifier = Modifier
+                                                            .height(36.dp)
+                                                            .testTag("upgrade_user_${u.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Add,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = Color.Black
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Add Paid License",
+                                                            fontSize = 11.sp,
+                                                            color = Color.Black,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
